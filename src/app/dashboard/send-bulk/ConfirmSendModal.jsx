@@ -144,8 +144,18 @@ function AttendeeSelect({ contacts, selectedNames, onChange }) {
   );
 }
 
-export default function ConfirmSendModal({ contacts, templateId, messageType, subject, onClose, onConfirm }) {
-  const nameOnly = templateId === "prive_directory";
+// Templates that only take the attendee name — no workshop/date/time/venue fields.
+// Dated confirmation templates ("Confirmation (15 Dec)", "Confirmation (16 Dec)")
+// already have those details baked into the WhatsApp template.
+const NAME_ONLY_TEMPLATE_IDS = ["prive_directory"];
+const NAME_ONLY_LABEL = /^confirmation\s*\(\s*\d{1,2}\s+[a-z]{3,}\s*\)$/i;
+
+function isNameOnlyTemplate(templateId, templateLabel) {
+  return NAME_ONLY_TEMPLATE_IDS.includes(templateId) || NAME_ONLY_LABEL.test((templateLabel || "").trim());
+}
+
+export default function ConfirmSendModal({ contacts, templateId, templateLabel, messageType, subject, onClose, onConfirm }) {
+  const nameOnly = isNameOnlyTemplate(templateId, templateLabel);
 
   const [attendeeNames, setAttendeeNames] = useState(() => contacts.map((c) => c.name));
   const [values, setValues] = useState({

@@ -1035,6 +1035,7 @@ export default function SendBulkPageClient() {
         <ConfirmSendModal
           contacts={selectedContacts}
           templateId={templateId}
+          templateLabel={activeTemplate?.label || ""}
           messageType={channels.whatsapp ? "whatsapp" : "email"}
           subject={emailSubject}
           onClose={() => setConfirmModalOpen(false)}
