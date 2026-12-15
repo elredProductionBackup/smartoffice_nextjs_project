@@ -8,13 +8,37 @@ import CustomTimePicker, { slotToMinutes } from "@/_components/UI/CustomTimePick
 import { sendBulkBroadcastMessage } from "@/services/broadcast.service";
 import { getEmailHtmlTemplate } from "./emailTemplates";
 
-const FIELDS = [
+const DEFAULT_FIELDS = [
   { key: "workshopName", label: "Workshop name", type: "text", placeholder: "North Cluster Review" },
   { key: "workshopDate", label: "Workshop date", type: "date" },
   { key: "sessionTime", label: "Session time", type: "time" },
   { key: "arrivalTime", label: "Arrival time", type: "time" },
   { key: "venue", label: "Venue", type: "text", placeholder: "Andheri West" },
 ];
+
+// Templates whose variables differ from the default set. `formatDate` turns the
+// picker's "DD-MM-YYYY" into the text the WhatsApp template expects.
+const PRIVE_REMINDER_LABEL = /^confirmation\s*\(\s*17\s+dec[a-z]*\s*\)$/i;
+
+// Field config for a template, matched by templateName or (as a fallback) by its label.
+function getTemplateConfig(templateId, templateLabel) {
+  if (TEMPLATE_FIELDS[templateId]) return TEMPLATE_FIELDS[templateId];
+  if (PRIVE_REMINDER_LABEL.test((templateLabel || "").trim())) return TEMPLATE_FIELDS.prive_reminder;
+  return null;
+}
+
+const TEMPLATE_FIELDS = {
+  prive_reminder: {
+    fields: [
+      { key: "workshopDate", label: "Workshop date", type: "date" },
+      { key: "authorName", label: "Author name", type: "text", placeholder: "Navin Chander" },
+      { key: "sessionTime", label: "Session time", type: "time" },
+      { key: "arrivalTime", label: "Arrival time", type: "time" },
+      { key: "venue", label: "Venue", type: "text", placeholder: "2nd floor, Tata Classroom – Taj Lands End, Mumbai." },
+    ],
+    formatDate: formatDayMonth,
+  },
+};
 
 // Workshop date is "DD-MM-YYYY" (CustomDatePicker format).
 function isToday(dateStr) {
@@ -37,6 +61,18 @@ function formatWorkshopDate(dateStr) {
   const date = new Date(y, m - 1, d);
   if (!d || !m || !y || Number.isNaN(date.getTime())) return dateStr;
   return `${WEEKDAYS[date.getDay()]}, ${ordinal(d)} ${MONTHS[m - 1]}`;
+}
+
+const FULL_MONTHS = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+// "15-12-2026" -> "15th December" (prive_reminder format).
+function formatDayMonth(dateStr) {
+  const [d, m, y] = dateStr.split("-").map(Number);
+  if (!d || !m || !y || !FULL_MONTHS[m - 1]) return dateStr;
+  return `${ordinal(d)} ${FULL_MONTHS[m - 1]}`;
 }
 
 // Earliest selectable time in minutes since midnight — only restricted when the workshop is today.
@@ -151,20 +187,20 @@ const NAME_ONLY_TEMPLATE_IDS = ["prive_directory"];
 const NAME_ONLY_LABEL = /^confirmation\s*\(\s*\d{1,2}\s+[a-z]{3,}\s*\)$/i;
 
 function isNameOnlyTemplate(templateId, templateLabel) {
+  // Templates with their own field set always need the details pop-up,
+  // even if their label looks like a dated confirmation.
+  if (getTemplateConfig(templateId, templateLabel)) return false;
   return NAME_ONLY_TEMPLATE_IDS.includes(templateId) || NAME_ONLY_LABEL.test((templateLabel || "").trim());
 }
 
 export default function ConfirmSendModal({ contacts, templateId, templateLabel, messageType, subject, onClose, onConfirm }) {
   const nameOnly = isNameOnlyTemplate(templateId, templateLabel);
+  const templateConfig = getTemplateConfig(templateId, templateLabel);
+  const FIELDS = templateConfig?.fields || DEFAULT_FIELDS;
+  const formatDate = templateConfig?.formatDate || formatWorkshopDate;
 
   const [attendeeNames, setAttendeeNames] = useState(() => contacts.map((c) => c.name));
-  const [values, setValues] = useState({
-    workshopName: "",
-    workshopDate: "",
-    sessionTime: "",
-    arrivalTime: "",
-    venue: "",
-  });
+  const [values, setValues] = useState(() => Object.fromEntries(FIELDS.map((f) => [f.key, ""])));
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [sendStatus, setSendStatus] = useState("idle"); // idle | sending | success | error
@@ -193,14 +229,18 @@ export default function ConfirmSendModal({ contacts, templateId, templateLabel, 
       return next;
     });
 
+  const trimmedValues = () => Object.fromEntries(FIELDS.map((f) => [f.key, (values[f.key] || "").trim()]));
+
   const buildPayload = () => ({
     attendeeName: attendeeNames.join(", "),
-    workshopName: values.workshopName.trim(),
-    workshopDate: values.workshopDate.trim(),
-    sessionTime: values.sessionTime.trim(),
-    arrivalTime: values.arrivalTime.trim(),
-    venue: values.venue.trim(),
+    ...trimmedValues(),
   });
+
+  const buildTemplateVariables = () => {
+    const vars = trimmedValues();
+    if (vars.workshopDate) vars.workshopDate = formatDate(vars.workshopDate);
+    return vars;
+  };
 
   const handleSubmit = () => {
     if (!canSubmit) return;
@@ -225,15 +265,7 @@ export default function ConfirmSendModal({ contacts, templateId, templateLabel, 
         messageType,
         templateName: templateId,
         contacts: recipients,
-        templateVariables: nameOnly
-          ? {}
-          : {
-              workshopName: values.workshopName.trim(),
-              workshopDate: formatWorkshopDate(values.workshopDate.trim()),
-              sessionTime: values.sessionTime.trim(),
-              arrivalTime: values.arrivalTime.trim(),
-              venue: values.venue.trim(),
-            },
+        templateVariables: nameOnly ? {} : buildTemplateVariables(),
         subject: messageType === "email" ? subject || "" : "",
         htmlTemplate: messageType === "email" ? getEmailHtmlTemplate(templateId) : "",
       });
