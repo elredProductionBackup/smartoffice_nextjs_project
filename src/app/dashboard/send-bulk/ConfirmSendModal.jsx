@@ -30,8 +30,8 @@ function getTemplateConfig(templateId, templateLabel) {
 const TEMPLATE_FIELDS = {
   prive_reminder: {
     fields: [
-      { key: "workshopDate", label: "Workshop date", type: "date" },
       { key: "authorName", label: "Author name", type: "text", placeholder: "Navin Chander" },
+      { key: "workshopDate", label: "Workshop date", type: "date" },
       { key: "sessionTime", label: "Session time", type: "time" },
       { key: "arrivalTime", label: "Arrival time", type: "time" },
       { key: "venue", label: "Venue", type: "text", placeholder: "2nd floor, Tata Classroom – Taj Lands End, Mumbai." },
